@@ -1,30 +1,111 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Header from "@/components/Header";
 import CheckoutForm from "@/components/CheckoutForm";
+import StripeCheckout from "@/pages/StripeCheckout";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
 import { CheckCircle, ArrowLeft } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { useLocation, useSearch } from "wouter";
 
 export default function Checkout() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [orderComplete, setOrderComplete] = useState(false);
-  const [orderNumber] = useState(() => `AT-${Date.now()}`);
+  const [orderData, setOrderData] = useState<any>(null);
+  const [showStripeCheckout, setShowStripeCheckout] = useState(false);
+  const [, setLocation] = useLocation();
+  const searchParams = new URLSearchParams(useSearch());
+  const { toast } = useToast();
+
+  // Check for payment success from URL params (3DS redirect)
+  useEffect(() => {
+    const orderId = searchParams.get('order_id');
+    const paymentSuccess = searchParams.get('payment_success');
+    
+    if (orderId && paymentSuccess === 'true') {
+      // Fetch order and show success
+      fetchOrderAndShowSuccess(orderId);
+    }
+  }, [searchParams]);
+
+  const fetchOrderAndShowSuccess = async (orderId: string) => {
+    try {
+      const response = await apiRequest("GET", `/api/orders/${orderId}`);
+      const order = await response.json();
+      setOrderData(order);
+      setOrderComplete(true);
+    } catch (error) {
+      console.error('Error fetching order:', error);
+      toast({
+        title: "Order Not Found",
+        description: "Unable to find your order. Please contact support.",
+        variant: "destructive",
+      });
+    }
+  };
 
   const handleCheckoutSubmit = async (formData: any) => {
     setIsProcessing(true);
     
-    // Simulate payment processing
-    await new Promise(resolve => setTimeout(resolve, 2000));
-    
-    console.log('Processing order:', formData);
-    setIsProcessing(false);
+    try {
+      // Create order in database
+      const orderPayload = {
+        customerEmail: formData.email,
+        customerName: `${formData.firstName} ${formData.lastName}`,
+        shippingAddress: {
+          address: formData.address,
+          city: formData.city,
+          state: formData.state,
+          zipCode: formData.zipCode,
+        },
+        items: [
+          {
+            id: 'auto-tite-tool',
+            name: 'Auto-Tite Professional Tool',
+            price: 199,
+            quantity: 2,
+          }
+        ],
+        subtotal: '398.00',
+        shipping: '0.00',
+        tax: '31.84',
+        total: '429.84',
+        specialInstructions: formData.specialInstructions || null,
+      };
+
+      const response = await apiRequest("POST", "/api/orders", orderPayload);
+      const order = await response.json();
+      
+      setOrderData(order);
+      setShowStripeCheckout(true);
+    } catch (error) {
+      console.error('Error creating order:', error);
+      toast({
+        title: "Order Creation Failed",
+        description: "Unable to create order. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handlePaymentSuccess = (orderId: string) => {
     setOrderComplete(true);
+    setShowStripeCheckout(false);
+    // Clear URL params
+    setLocation('/checkout');
+  };
+
+  const handlePaymentCancel = () => {
+    setShowStripeCheckout(false);
+    // Order exists but payment was cancelled - could implement cleanup here
   };
 
   const handleBackToShopping = () => {
-    console.log('Returning to home page');
-    // In a real app, navigate back to home
+    setLocation('/');
   };
 
   if (orderComplete) {
@@ -47,7 +128,7 @@ export default function Checkout() {
                 </p>
                 
                 <div className="bg-muted/50 p-4 rounded-lg">
-                  <p className="font-medium">Order Number: <span data-testid="order-number">{orderNumber}</span></p>
+                  <p className="font-medium">Order Number: <span data-testid="order-number">{orderData?.orderNumber || 'Loading...'}</span></p>
                   <p className="text-sm text-muted-foreground mt-1">
                     You will receive a confirmation email shortly with tracking information.
                   </p>
@@ -70,6 +151,29 @@ export default function Checkout() {
               </CardContent>
             </Card>
           </div>
+        </div>
+        
+        <Footer />
+      </div>
+    );
+  }
+
+  if (showStripeCheckout && orderData) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Header cartItemCount={0} />
+        
+        <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          <div className="mb-8">
+            <h1 className="text-3xl font-bold text-foreground mb-2">Complete Payment</h1>
+            <p className="text-muted-foreground">Secure payment processing powered by Stripe</p>
+          </div>
+
+          <StripeCheckout
+            orderData={orderData}
+            onSuccess={handlePaymentSuccess}
+            onCancel={handlePaymentCancel}
+          />
         </div>
         
         <Footer />
