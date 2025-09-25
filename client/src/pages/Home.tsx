@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
 import Header from "@/components/Header";
 import HeroSection from "@/components/HeroSection";
 import ProductShowcase from "@/components/ProductShowcase";
@@ -9,26 +11,53 @@ import ShoppingCart, { CartItem } from "@/components/ShoppingCart";
 import { Button } from "@/components/ui/button";
 import productImage from "@assets/generated_images/Auto-Tite_product_photography_a914e028.png";
 
+interface Product {
+  id: string;
+  sku: string;
+  name: string;
+  description: string;
+  price: string;
+  stockQuantity: number;
+  reservedQuantity: number;
+  status: string;
+}
+
 export default function Home() {
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
 
+  // Fetch product data
+  const { data: products } = useQuery({
+    queryKey: ['/api/products'],
+    queryFn: async () => {
+      const response = await apiRequest('GET', '/api/products');
+      return await response.json() as Product[];
+    },
+  });
+
+  const product = products?.[0]; // Get the Auto-Tite product
+
   const addToCart = (quantity: number) => {
-    const existingItem = cartItems.find(item => item.id === 'auto-tite-tool');
+    if (!product) {
+      console.error('Product not available');
+      return;
+    }
+
+    const existingItem = cartItems.find(item => item.id === product.id);
     
     if (existingItem) {
       setCartItems(items =>
         items.map(item =>
-          item.id === 'auto-tite-tool'
+          item.id === product.id
             ? { ...item, quantity: item.quantity + quantity }
             : item
         )
       );
     } else {
       const newItem: CartItem = {
-        id: 'auto-tite-tool',
-        name: 'Auto-Tite Professional Tool',
-        price: 199,
+        id: product.id,
+        name: product.name,
+        price: parseFloat(product.price),
         quantity: quantity,
         image: productImage
       };
@@ -37,7 +66,7 @@ export default function Home() {
     
     // Show cart after adding item
     setIsCartOpen(true);
-    console.log(`Added ${quantity} Auto-Tite tools to cart`);
+    console.log(`Added ${quantity} ${product.name} to cart`);
   };
 
   const updateCartQuantity = (id: string, quantity: number) => {

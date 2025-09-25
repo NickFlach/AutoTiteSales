@@ -1,10 +1,25 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ChevronLeft, ChevronRight, Award, Shield, Zap } from "lucide-react";
+import { ChevronLeft, ChevronRight, Award, Shield, Zap, Package, AlertCircle } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import productImage from "@assets/generated_images/Auto-Tite_product_photography_a914e028.png";
 import patentImage from "@assets/generated_images/Patent_certificate_badge_8afbe7d1.png";
+
+interface Product {
+  id: string;
+  sku: string;
+  name: string;
+  description: string;
+  price: string;
+  stockQuantity: number;
+  reservedQuantity: number;
+  lowStockThreshold: number;
+  status: string;
+}
 
 interface ProductShowcaseProps {
   onAddToCart?: (quantity: number) => void;
@@ -13,6 +28,36 @@ interface ProductShowcaseProps {
 export default function ProductShowcase({ onAddToCart }: ProductShowcaseProps) {
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
+  const { toast } = useToast();
+
+  // Fetch Auto-Tite product data
+  const { data: products, isLoading: productsLoading } = useQuery({
+    queryKey: ['/api/products'],
+    queryFn: async () => {
+      const response = await apiRequest('GET', '/api/products');
+      return await response.json() as Product[];
+    },
+  });
+
+  // Get the Auto-Tite product (assuming it's the first/only one)
+  const product = products?.[0];
+
+  // Fetch availability for current quantity
+  const { data: availability, isLoading: availabilityLoading } = useQuery({
+    queryKey: ['/api/products', product?.id, 'availability', quantity],
+    queryFn: async () => {
+      if (!product?.id) return null;
+      const response = await apiRequest('GET', `/api/products/${product.id}/availability?quantity=${quantity}`);
+      return await response.json() as { available: boolean; availableQuantity: number };
+    },
+    enabled: !!product?.id,
+  });
+
+  const isLoading = productsLoading || availabilityLoading;
+  const availableQuantity = product ? product.stockQuantity - product.reservedQuantity : 0;
+  const isLowStock = product ? availableQuantity <= product.lowStockThreshold : false;
+  const isOutOfStock = availableQuantity === 0;
+  const canAddToCart = availability?.available && !isOutOfStock;
 
   // Mock additional product images - todo: remove mock functionality
   const productImages = [
@@ -34,6 +79,55 @@ export default function ProductShowcase({ onAddToCart }: ProductShowcaseProps) {
   const handleNextImage = () => {
     setSelectedImageIndex((prev) => (prev === productImages.length - 1 ? 0 : prev + 1));
   };
+
+  const handleAddToCart = () => {
+    if (!canAddToCart) {
+      toast({
+        title: "Cannot Add to Cart",
+        description: `Only ${availableQuantity} items available in stock.`,
+        variant: "destructive",
+      });
+      return;
+    }
+
+    console.log(`Adding ${quantity} items to cart`);
+    onAddToCart?.(quantity);
+  };
+
+  const handleQuantityChange = (newQuantity: number) => {
+    const maxQuantity = Math.min(availableQuantity, 10); // Limit to 10 or available stock
+    setQuantity(Math.max(1, Math.min(newQuantity, maxQuantity)));
+  };
+
+  if (isLoading) {
+    return (
+      <section className="py-16 bg-background">
+        <div className="container mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center">
+            <div className="animate-pulse space-y-4">
+              <div className="h-8 bg-muted rounded w-1/3 mx-auto"></div>
+              <div className="h-96 bg-muted rounded"></div>
+              <div className="h-4 bg-muted rounded w-1/2 mx-auto"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (!product) {
+    return (
+      <section className="py-16 bg-background">
+        <div className="container mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center">
+            <AlertCircle className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
+            <h2 className="text-2xl font-bold text-foreground mb-2">Product Not Available</h2>
+            <p className="text-muted-foreground">Sorry, the Auto-Tite tool is currently unavailable.</p>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="py-16 bg-background">
@@ -146,7 +240,8 @@ export default function ProductShowcase({ onAddToCart }: ProductShowcaseProps) {
                   <Button
                     variant="outline"
                     size="icon"
-                    onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                    onClick={() => handleQuantityChange(quantity - 1)}
+                    disabled={quantity <= 1}
                     data-testid="button-decrease-quantity"
                   >
                     -
@@ -155,15 +250,18 @@ export default function ProductShowcase({ onAddToCart }: ProductShowcaseProps) {
                     id="quantity"
                     type="number"
                     min="1"
+                    max={Math.min(availableQuantity, 10)}
                     value={quantity}
-                    onChange={(e) => setQuantity(Math.max(1, parseInt(e.target.value) || 1))}
+                    onChange={(e) => handleQuantityChange(parseInt(e.target.value) || 1)}
                     className="w-16 text-center border rounded px-2 py-1"
                     data-testid="input-quantity"
+                    disabled={isOutOfStock}
                   />
                   <Button
                     variant="outline"
                     size="icon"
-                    onClick={() => setQuantity(quantity + 1)}
+                    onClick={() => handleQuantityChange(quantity + 1)}
+                    disabled={quantity >= Math.min(availableQuantity, 10)}
                     data-testid="button-increase-quantity"
                   >
                     +
@@ -174,13 +272,17 @@ export default function ProductShowcase({ onAddToCart }: ProductShowcaseProps) {
               <Button
                 size="lg"
                 className="w-full bg-safety-orange hover:bg-safety-orange/90 text-white border-0"
-                onClick={() => {
-                  console.log(`Adding ${quantity} items to cart`);
-                  onAddToCart?.(quantity);
-                }}
+                onClick={handleAddToCart}
+                disabled={!canAddToCart || isOutOfStock}
                 data-testid="button-add-to-cart"
               >
-                Add to Cart - ${199 * quantity}
+                {isOutOfStock ? (
+                  "Out of Stock"
+                ) : !canAddToCart ? (
+                  "Insufficient Stock"
+                ) : (
+                  `Add to Cart - $${(parseFloat(product.price) * quantity).toFixed(2)}`
+                )}
               </Button>
             </div>
 

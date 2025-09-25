@@ -2,7 +2,7 @@ import type { Express } from "express";
 import express from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertOrderSchema, insertContactInquirySchema } from "@shared/schema";
+import { insertOrderSchema, insertContactInquirySchema, insertProductSchema } from "@shared/schema";
 import Stripe from "stripe";
 
 // Initialize Stripe with secret key - from Stripe integration
@@ -61,13 +61,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const orderData = insertOrderSchema.parse(req.body);
       
+      // Check inventory availability for all items
+      for (const item of orderData.items) {
+        const availability = await storage.checkProductAvailability(item.id, item.quantity);
+        if (!availability.available) {
+          return res.status(400).json({ 
+            message: `Insufficient stock for ${item.name}. Available: ${availability.availableQuantity}, Requested: ${item.quantity}` 
+          });
+        }
+      }
+      
       // Generate unique order number
       const orderNumber = `AT-${Date.now()}-${Math.random().toString(36).substr(2, 5).toUpperCase()}`;
       
+      // Create the order
       const order = await storage.createOrder({
         ...orderData,
         orderNumber
       });
+
+      // Reserve inventory for all items
+      for (const item of orderData.items) {
+        const reserved = await storage.reserveInventory(item.id, item.quantity, order.id);
+        if (!reserved) {
+          // This shouldn't happen due to earlier check, but handle it gracefully
+          console.error(`Failed to reserve inventory for product ${item.id} in order ${order.id}`);
+        }
+      }
 
       res.json(order);
     } catch (error: any) {
@@ -170,6 +190,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
           const updated = await storage.updateOrderStatus(orderId, 'processing');
           if (updated) {
             console.log(`Order ${orderId} payment confirmed via webhook`);
+            
+            // Process inventory sale for all items in the order
+            const order = await storage.getOrder(orderId);
+            if (order) {
+              for (const item of order.items) {
+                const processed = await storage.processInventorySale(item.id, item.quantity, orderId);
+                if (processed) {
+                  console.log(`Processed inventory sale for product ${item.id}, quantity: ${item.quantity}`);
+                } else {
+                  console.error(`Failed to process inventory sale for product ${item.id} in order ${orderId}`);
+                }
+              }
+            }
           } else {
             console.warn(`Order ${orderId} not found for payment confirmation`);
           }
@@ -194,6 +227,84 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error: any) {
       console.error('Error fetching order confirmation:', error);
       res.status(500).json({ message: "Error fetching order confirmation: " + error.message });
+    }
+  });
+
+  // Product management routes
+  app.get("/api/products", async (req, res) => {
+    try {
+      const products = await storage.getAllProducts();
+      res.json(products);
+    } catch (error: any) {
+      console.error('Error fetching products:', error);
+      res.status(500).json({ message: "Error fetching products: " + error.message });
+    }
+  });
+
+  app.get("/api/products/:id", async (req, res) => {
+    try {
+      const product = await storage.getProduct(req.params.id);
+      if (!product) {
+        return res.status(404).json({ message: "Product not found" });
+      }
+      res.json(product);
+    } catch (error: any) {
+      console.error('Error fetching product:', error);
+      res.status(500).json({ message: "Error fetching product: " + error.message });
+    }
+  });
+
+  app.get("/api/products/:id/availability", async (req, res) => {
+    try {
+      const quantity = parseInt(req.query.quantity as string) || 1;
+      const availability = await storage.checkProductAvailability(req.params.id, quantity);
+      res.json(availability);
+    } catch (error: any) {
+      console.error('Error checking product availability:', error);
+      res.status(500).json({ message: "Error checking product availability: " + error.message });
+    }
+  });
+
+  app.post("/api/products", async (req, res) => {
+    try {
+      const productData = insertProductSchema.parse(req.body);
+      const product = await storage.createProduct(productData);
+      res.json(product);
+    } catch (error: any) {
+      console.error('Error creating product:', error);
+      res.status(400).json({ message: "Error creating product: " + error.message });
+    }
+  });
+
+  app.patch("/api/products/:id/stock", async (req, res) => {
+    try {
+      const { stockQuantity, reservedQuantity } = req.body;
+      
+      if (typeof stockQuantity !== 'number' || stockQuantity < 0) {
+        return res.status(400).json({ message: "Valid stock quantity is required" });
+      }
+
+      const updated = await storage.updateProductStock(req.params.id, stockQuantity, reservedQuantity);
+      
+      if (!updated) {
+        return res.status(404).json({ message: "Product not found" });
+      }
+      
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error('Error updating product stock:', error);
+      res.status(500).json({ message: "Error updating product stock: " + error.message });
+    }
+  });
+
+  // Inventory movement routes
+  app.get("/api/products/:id/inventory-history", async (req, res) => {
+    try {
+      const history = await storage.getProductInventoryHistory(req.params.id);
+      res.json(history);
+    } catch (error: any) {
+      console.error('Error fetching inventory history:', error);
+      res.status(500).json({ message: "Error fetching inventory history: " + error.message });
     }
   });
 
