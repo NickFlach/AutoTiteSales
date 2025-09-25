@@ -41,7 +41,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
 
       // Update order with payment intent ID
-      await storage.updateOrderPaymentIntent(orderId, paymentIntent.id);
+      const updated = await storage.updateOrderPaymentIntent(orderId, paymentIntent.id);
+      if (!updated) {
+        return res.status(404).json({ message: "Order not found" });
+      }
 
       res.json({ 
         clientSecret: paymentIntent.client_secret,
@@ -105,7 +108,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.patch("/api/orders/:id/status", async (req, res) => {
     try {
       const { status } = req.body;
-      await storage.updateOrderStatus(req.params.id, status);
+      
+      // Validate status value
+      const validStatuses = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
+      if (!validStatuses.includes(status)) {
+        return res.status(400).json({ message: "Invalid status value" });
+      }
+      
+      const updated = await storage.updateOrderStatus(req.params.id, status);
+      
+      if (!updated) {
+        return res.status(404).json({ message: "Order not found" });
+      }
+      
       res.json({ success: true });
     } catch (error: any) {
       console.error('Error updating order status:', error);
@@ -152,8 +167,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const orderId = paymentIntent.metadata?.orderId;
         
         if (orderId) {
-          await storage.updateOrderStatus(orderId, 'processing');
-          console.log(`Order ${orderId} payment confirmed via webhook`);
+          const updated = await storage.updateOrderStatus(orderId, 'processing');
+          if (updated) {
+            console.log(`Order ${orderId} payment confirmed via webhook`);
+          } else {
+            console.warn(`Order ${orderId} not found for payment confirmation`);
+          }
         }
       }
 

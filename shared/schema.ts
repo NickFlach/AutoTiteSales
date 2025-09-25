@@ -58,6 +58,8 @@ export const insertOrderSchema = createInsertSchema(orders).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
+}).partial({
+  orderNumber: true,
 });
 
 export const insertContactInquirySchema = createInsertSchema(contactInquiries).omit({
