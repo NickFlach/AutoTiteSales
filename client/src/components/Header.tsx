@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ShoppingCart, Menu, X, Shield } from "lucide-react";
+import { Link } from "wouter";
 import ThemeToggle from "./ThemeToggle";
 
 interface HeaderProps {
@@ -17,20 +18,30 @@ export default function Header({ cartItemCount = 0, onCartClick }: HeaderProps) 
       <div className="container mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex h-16 items-center justify-between">
           {/* Logo */}
-          <div className="flex items-center gap-2">
-            <Shield className="h-8 w-8 text-primary" />
-            <div className="flex flex-col">
-              <span className="text-xl font-bold text-foreground">Auto-Tite</span>
-              <span className="text-xs text-muted-foreground">Patented Technology</span>
+          <Link href="/">
+            <div className="flex items-center gap-2 cursor-pointer">
+              <Shield className="h-8 w-8 text-primary" />
+              <div className="flex flex-col">
+                <span className="text-xl font-bold text-foreground">Auto-Tite</span>
+                <span className="text-xs text-muted-foreground">Patented Technology</span>
+              </div>
             </div>
-          </div>
+          </Link>
 
           {/* Desktop Navigation */}
           <nav className="hidden md:flex items-center gap-6">
-            <Button variant="ghost" data-testid="link-product">Product</Button>
-            <Button variant="ghost" data-testid="link-specifications">Specifications</Button>
-            <Button variant="ghost" data-testid="link-testimonials">Reviews</Button>
-            <Button variant="ghost" data-testid="link-contact">Contact</Button>
+            <a href="#product" className="text-foreground hover:text-primary transition-colors">
+              <Button variant="ghost" data-testid="link-product">Product</Button>
+            </a>
+            <a href="#specifications" className="text-foreground hover:text-primary transition-colors">
+              <Button variant="ghost" data-testid="link-specifications">Specifications</Button>
+            </a>
+            <a href="#testimonials" className="text-foreground hover:text-primary transition-colors">
+              <Button variant="ghost" data-testid="link-testimonials">Reviews</Button>
+            </a>
+            <Link href="/contact">
+              <Button variant="ghost" data-testid="link-contact">Contact</Button>
+            </Link>
           </nav>
 
           {/* Right Section */}
@@ -73,10 +84,18 @@ export default function Header({ cartItemCount = 0, onCartClick }: HeaderProps) 
         {mobileMenuOpen && (
           <div className="md:hidden border-t bg-background py-4">
             <nav className="flex flex-col gap-2">
-              <Button variant="ghost" className="justify-start" data-testid="mobile-link-product">Product</Button>
-              <Button variant="ghost" className="justify-start" data-testid="mobile-link-specifications">Specifications</Button>
-              <Button variant="ghost" className="justify-start" data-testid="mobile-link-testimonials">Reviews</Button>
-              <Button variant="ghost" className="justify-start" data-testid="mobile-link-contact">Contact</Button>
+              <a href="#product" onClick={() => setMobileMenuOpen(false)}>
+                <Button variant="ghost" className="justify-start w-full" data-testid="mobile-link-product">Product</Button>
+              </a>
+              <a href="#specifications" onClick={() => setMobileMenuOpen(false)}>
+                <Button variant="ghost" className="justify-start w-full" data-testid="mobile-link-specifications">Specifications</Button>
+              </a>
+              <a href="#testimonials" onClick={() => setMobileMenuOpen(false)}>
+                <Button variant="ghost" className="justify-start w-full" data-testid="mobile-link-testimonials">Reviews</Button>
+              </a>
+              <Link href="/contact">
+                <Button variant="ghost" className="justify-start w-full" data-testid="mobile-link-contact" onClick={() => setMobileMenuOpen(false)}>Contact</Button>
+              </Link>
             </nav>
           </div>
         )}
