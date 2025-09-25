@@ -37,24 +37,43 @@ export async function seedProducts() {
       tags: ['professional', 'patented', 'precision', 'industrial', 'tools', 'auto-tite']
     };
 
-    const product = await storage.createProduct(autoTiteProduct);
-    console.log('Auto-Tite product created successfully:', product.id);
-    
-    // Create initial inventory movement record
-    await storage.createInventoryMovement({
-      productId: product.id,
-      movementType: 'purchase',
-      quantity: 500,
-      reason: 'Initial stock',
-      stockAfter: 500,
-      reservedAfter: 0,
-      createdBy: 'seed-script'
-    });
+    try {
+      const product = await storage.createProduct(autoTiteProduct);
+      console.log('Auto-Tite product created successfully:', product.id);
+      
+      // Create initial inventory movement record (only if product was just created)
+      await storage.createInventoryMovement({
+        productId: product.id,
+        movementType: 'purchase',
+        quantity: 500,
+        reason: 'Initial stock',
+        stockAfter: 500,
+        reservedAfter: 0,
+        createdBy: 'seed-script'
+      });
 
-    console.log('Initial inventory movement recorded');
-    return product;
-  } catch (error) {
+      console.log('Initial inventory movement recorded');
+      return product;
+    } catch (productError: any) {
+      // Handle unique constraint violation gracefully
+      if (productError.message?.includes('unique') || productError.code === '23505') {
+        console.log('Product already exists (detected during creation), fetching existing product');
+        const existingProduct = await storage.getProductBySku('AUTO-TITE-PRO-001');
+        if (existingProduct) {
+          return existingProduct;
+        }
+      }
+      // Re-throw if it's not a unique constraint error
+      throw productError;
+    }
+  } catch (error: any) {
     console.error('Error seeding products:', error);
+    // In production deployment, we want to gracefully handle seeding errors
+    // rather than crashing the application
+    if (process.env.NODE_ENV === 'production') {
+      console.warn('Seeding failed in production, continuing with application startup');
+      return null;
+    }
     throw error;
   }
 }
