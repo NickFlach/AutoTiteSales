@@ -3,6 +3,7 @@ import express from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { insertOrderSchema, insertContactInquirySchema, insertProductSchema } from "@shared/schema";
+import { seedProducts } from "./seed";
 import Stripe from "stripe";
 
 // Initialize Stripe with secret key - from Stripe integration
@@ -305,6 +306,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error: any) {
       console.error('Error fetching inventory history:', error);
       res.status(500).json({ message: "Error fetching inventory history: " + error.message });
+    }
+  });
+
+  // Health check endpoint for deployment monitoring
+  app.get("/health", (req, res) => {
+    res.status(200).json({ 
+      status: "ok", 
+      timestamp: new Date().toISOString(),
+      uptime: process.uptime()
+    });
+  });
+
+  // Manual seeding endpoint for admin use
+  app.post("/api/admin/seed", async (req, res) => {
+    try {
+      const result = await seedProducts();
+      res.json({ 
+        success: true, 
+        message: "Products seeded successfully",
+        product: result
+      });
+    } catch (error: any) {
+      console.error('Manual seeding error:', error);
+      res.status(500).json({ 
+        success: false, 
+        message: "Error seeding products: " + error.message 
+      });
     }
   });
 
